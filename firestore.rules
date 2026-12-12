@@ -1,0 +1,191 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidExamTrack(track) {
+      return track in ['CLASS_11', 'CLASS_12', 'BOARD_12', 'BOARD', 'NEET', 'JEE', 'CET'];
+    }
+
+    function isValidWeekDay(day) {
+      return day in ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 80 &&
+             isValidExamTrack(data.selectedExamTrack) &&
+             data.dailyTestLimitEnabled is bool &&
+             data.totalTestsCompleted is int &&
+             data.totalTestsCompleted >= 0 &&
+             data.totalTestsCompleted <= 100000 &&
+             data.bestPercentage is int &&
+             data.bestPercentage >= 0 &&
+             data.bestPercentage <= 100 &&
+             (!('reminderEnabled' in data) || data.reminderEnabled is bool) &&
+             (!('reminderHour' in data) || (data.reminderHour is int && data.reminderHour >= 0 && data.reminderHour <= 23)) &&
+             (!('reminderMinute' in data) || (data.reminderMinute is int && data.reminderMinute >= 0 && data.reminderMinute <= 59)) &&
+             (!('weeklyExamDay' in data) || isValidWeekDay(data.weeklyExamDay)) &&
+             (!('lastWeeklyExamKey' in data) || (data.lastWeeklyExamKey is string && data.lastWeeklyExamKey.size() <= 40)) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidTestAttempt(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidExamTrack(data.examTrack) &&
+             data.subject is string &&
+             data.subject.size() >= 1 &&
+             data.subject.size() <= 50 &&
+             data.chapterName is string &&
+             data.chapterName.size() >= 1 &&
+             data.chapterName.size() <= 120 &&
+             data.aiGenerated is bool &&
+             data.totalQuestions is int &&
+             data.totalQuestions >= 1 &&
+             data.totalQuestions <= 100 &&
+             data.correctCount is int &&
+             data.correctCount >= 0 &&
+             data.correctCount <= 100 &&
+             data.wrongCount is int &&
+             data.wrongCount >= 0 &&
+             data.wrongCount <= 100 &&
+             data.skippedCount is int &&
+             data.skippedCount >= 0 &&
+             data.skippedCount <= 100 &&
+             data.score is int &&
+             data.score >= -100 &&
+             data.score <= 500 &&
+             data.maxScore is int &&
+             data.maxScore >= 1 &&
+             data.maxScore <= 500 &&
+             data.accuracyPercent is int &&
+             data.accuracyPercent >= 0 &&
+             data.accuracyPercent <= 100 &&
+             data.durationSeconds is int &&
+             data.durationSeconds >= 0 &&
+             data.durationSeconds <= 10800 &&
+             data.questions is list &&
+             data.questions.size() >= 1 &&
+             data.questions.size() <= 30 &&
+             data.questions[0] is map &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidBookmarkItem(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidExamTrack(data.examTrack) &&
+             data.subject is string &&
+             data.subject.size() >= 1 &&
+             data.subject.size() <= 50 &&
+             data.chapterName is string &&
+             data.chapterName.size() >= 1 &&
+             data.chapterName.size() <= 120 &&
+             data.questionText is string &&
+             data.questionText.size() >= 1 &&
+             data.questionText.size() <= 1000 &&
+             data.options is list &&
+             data.options.size() >= 2 &&
+             data.options.size() <= 6 &&
+             data.options[0] is string &&
+             data.correctIndex is int &&
+             data.correctIndex >= 0 &&
+             data.correctIndex <= 5 &&
+             data.explanation is string &&
+             data.explanation.size() >= 1 &&
+             data.explanation.size() <= 2000 &&
+             (!('pyqTag' in data) || (data.pyqTag is string && data.pyqTag.size() <= 80)) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'selectedExamTrack', 'dailyTestLimitEnabled', 'totalTestsCompleted', 'bestPercentage', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'selectedExamTrack', 'dailyTestLimitEnabled', 'totalTestsCompleted', 'bestPercentage', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'weeklyExamDay', 'lastWeeklyExamKey', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'selectedExamTrack', 'dailyTestLimitEnabled', 'totalTestsCompleted', 'bestPercentage', 'reminderEnabled', 'reminderHour', 'reminderMinute', 'weeklyExamDay', 'lastWeeklyExamKey', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /attempts/{attemptId} {
+        allow get: if isOwner(userId) && isValidId(attemptId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(attemptId) &&
+                         incoming().keys().hasAll(['userId', 'examTrack', 'subject', 'chapterName', 'aiGenerated', 'totalQuestions', 'correctCount', 'wrongCount', 'skippedCount', 'score', 'maxScore', 'accuracyPercent', 'durationSeconds', 'questions', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'examTrack', 'subject', 'chapterName', 'aiGenerated', 'totalQuestions', 'correctCount', 'wrongCount', 'skippedCount', 'score', 'maxScore', 'accuracyPercent', 'durationSeconds', 'questions', 'createdAt', 'updatedAt']) &&
+                         isValidTestAttempt(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(attemptId);
+      }
+
+      match /bookmarks/{bookmarkId} {
+        allow get: if isOwner(userId) && isValidId(bookmarkId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(bookmarkId) &&
+                         incoming().keys().hasAll(['userId', 'examTrack', 'subject', 'chapterName', 'questionText', 'options', 'correctIndex', 'explanation', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'examTrack', 'subject', 'chapterName', 'questionText', 'options', 'correctIndex', 'explanation', 'pyqTag', 'createdAt', 'updatedAt']) &&
+                         isValidBookmarkItem(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(bookmarkId) &&
+                         isValidBookmarkItem(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['pyqTag', 'explanation', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(bookmarkId);
+      }
+    }
+  }
+}

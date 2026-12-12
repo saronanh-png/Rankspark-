@@ -1,0 +1,6 @@
+{
+  "name": "RankSpark",
+  "description": "Chapter-wise Class 11, Class 12, 12th Board, NEET, JEE, and CET exam preparation with weekly auto-exams, syllabus study notes, in-app reminders, and a voice-command AI robot tutor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
